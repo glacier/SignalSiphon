@@ -1,104 +1,54 @@
-# signal-siphon
+# SignalSiphon
 
-A zero-latency, lazy-loading context hydrator for AI agents.
+Reference a field such as `order.failure_reason` in Python or Jinja and bind it to a data source with configuration. The included connectors look up one entity by ID, tenant and customer and return the requested scalar fields under their canonical names.
 
-Stop eagerly fetching massive context payloads for your LLMs. `signal-siphon` intelligently parses your agent prompts and fetches exactly the fields requested—nothing more, nothing less. 
+## Try the two-source example
 
-## Installation
-```bash
-pip install signal-siphon
+From a checkout, using Python 3.12 or later:
+
+```sh
+uv run --extra duckdb python demo.py
 ```
 
-For native LangChain and LangGraph support:
-```bash
-pip install "signal-siphon[langchain]"
-```
+Both lines should read `Order 42: Payment declined`, prefixed by the source name. The example creates a temporary DuckDB database and executes GraphQL against an in-process fixture through HTTPX. No server or credentials are required.
 
-## Features
+[The field catalog](examples/catalog.json) defines field names, scalar types and nullability. [The DuckDB mapping](examples/duckdb.json) maps the failure reason to a column; [the GraphQL mapping](examples/graphql.json) maps it to a nested selection. Both configurations specify the entity key and the tenant and customer keys.
 
-- **AST Prompt Scanning:** Parses Jinja2 templates before rendering to discover exactly which dot-notation paths your LLM needs.
-- **Runtime Proxy DataLoader:** Injects a magic `ContextProxy` into your agent execution environment that defers network requests and batches them seamlessly.
-- **Adapter Ecosystem:** Pluggable backends for strictly-typed GraphQL servers, heuristic REST APIs, and direct SQL databases.
-- **Zero Over-fetching:** By combining requested paths like `["profile.name", "orders[0].id"]` into a single, optimized backend query, your context window remains pristine and your N+1 tool-calling problems vanish.
+To explore the same fixture interactively, run `uv run --extra ui streamlit run demo_ui.py`. Change the data source and render the same template again.
 
-## Quickstart (Prompt-Time Hydration)
-
-The easiest way to integrate the library is with LangChain's native templating.
+## Use a mapping
 
 ```python
-from signal_siphon import HydratedPromptTemplate, GraphQLAdapter, JinjaHydrator
+import json
+from pathlib import Path
+from signal_siphon import FieldResolver, MappingConfig, Scope
 
-# 1. Define your strict data source
-adapter = GraphQLAdapter(
-    endpoint="https://api.example.com/graphql",
-    schema_string="type User { profile: Profile } ...",
-    root_type="User"
-)
+config = MappingConfig.model_validate({
+    "catalog": json.loads(Path("examples/catalog.json").read_text()),
+    "source": json.loads(Path("examples/duckdb.json").read_text()),
+})
+resolver = FieldResolver(config)
+scope = Scope(tenant_id="north", customer_id="sam")  # From authenticated host context.
 
-# 2. Wrap your standard LangChain template
-template = HydratedPromptTemplate.from_template(
-    template="Hello {{ user.profile.name }}, your order ID is {{ user.orders[0].id }}.",
-    template_format="jinja2",
-    hydrator=JinjaHydrator(),
-    ext_adapters={"user": adapter}
-)
-
-# 3. Use it like normal! The network fetch is entirely invisible.
-# The hydrator scans the AST, finds the two paths, makes ONE graphql query, and renders.
-final_prompt = await template.aformat(user="user_123")
+# Inside an async function, with an existing database at the configured path:
+data = await resolver.resolve(["order.failure_reason"], entity_id="42", scope=scope)
+message = await resolver.render("Reason: {{ order.failure_reason }}", entity_id="42", scope=scope)
 ```
 
-## Advanced: Runtime Hydration (DataLoader)
+Configure a read-only DuckDB table or view with one row per scoped ID. Use a curated view for derived fields. For GraphQL, configure a root lookup that enforces all three arguments on the server. Pass an application-owned authenticated `httpx.AsyncClient` via `FieldResolver(config, client=client)` if needed. Scope values must come from the application. Data sources remain responsible for their access controls.
 
-For Python execution environments where prompts are completely dynamic, use the `ContextProxy` and `AsyncDataLoader`.
+A nullable field returns Python `None`; an invisible or missing entity raises `EntityNotFound` from `signal_siphon.exceptions`. An unknown canonical field raises `SchemaError`. The mapped renderer accepts literal text and static `entity.field` expressions. Each request targets one entity on one source. The original Jinja hydrator, proxy and direct adapters remain available; the legacy SQL adapter is a query-text prototype.
 
-```python
-from signal_siphon import ContextProxy, AsyncDataLoader, RESTAdapter
+## Development
 
-# 1. Provide an adapter (e.g. Heuristic REST)
-adapter = RESTAdapter(base_url="https://api.example.com", root_resource="users")
+Run `uv run --extra duckdb pytest`. Install the optional `langchain` extra for legacy LangChain entry points. See [the roadmap](ROADMAP.md).
 
-# 2. Inject a magic proxy into your execution environment.
-# Accessing properties on this proxy does NOT block or execute network requests!
-proxy = ContextProxy(id="user_123", adapter=adapter)
+## Upgrading from 0.1
 
-# 3. Simulate Agent dynamic interaction
-_ = proxy.profile.name
-_ = proxy.orders[0].id
+Version 0.2 requires Python 3.12 or newer. Existing direct adapters and proxy imports remain available. Legacy Jinja rendering now uses an immutable sandbox. REST entity IDs must fit in one URL-safe segment. The SQL preview returns a query with a positional placeholder plus a separate `parameters` list. For scoped entity reads use `FieldResolver` and migrate each field using the example mappings.
 
-# 4. Batch everything into ONE network request and hydrate it
-loader = AsyncDataLoader()
-hydrated_data = await loader.load(proxy)
-```
+## License and security
 
-## LangGraph & Tools
+The Apache License applies to this project's code and examples. Dependencies retain their own licenses. See the [security policy](SECURITY.md) for deployment boundaries and private reporting.
 
-Expose your adapters directly to your agents using native LangChain tools.
-
-```python
-from signal_siphon import HydratorTool, RESTAdapter
-
-adapter = RESTAdapter(base_url="https://api.mycompany.com", root_resource="users")
-
-# Dynamically generates a Pydantic args_schema based on the adapter
-tool = HydratorTool.from_adapter(adapter)
-
-# Pass it directly to your LCEL chain or LangGraph
-llm_with_tools = llm.bind_tools([tool])
-```
-
-## Supported Adapters
-
-`signal-siphon` supports expanding backends out of the box:
-
-- **GraphQLAdapter:** Translates dot-paths into optimized GraphQL selection sets (Requires `graphql-core`).
-- **RESTAdapter:** Heuristically builds root (`/users/1`) and sub-resource (`/users/1/orders`) endpoints by parsing paths.
-- **SQLAdapter (Experimental):** Translates deep path requests directly into SQL `SELECT ... LEFT JOIN` queries.
-
-```python
-from signal_siphon import SQLAdapter
-
-adapter = SQLAdapter(connection_string="sqlite:///:memory:", root_table="users")
-# Path ["orders[0].id"] translates to:
-# SELECT orders.id FROM users LEFT JOIN orders ON orders.users_id = users.id WHERE users.id = '123';
-```
+Copyright 2026 Grace Li. Distributed under [Apache-2.0](LICENSE).

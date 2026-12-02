@@ -66,3 +66,17 @@ def test_build_query():
     assert "name" in query
     assert "orders" in query
     assert "id" in query
+
+
+def test_query_executes_indexed_selection():
+    from graphql import graphql_sync
+
+    adapter = GraphQLAdapter("http://localhost", MOCK_SCHEMA, "User")
+    result = graphql_sync(
+        adapter.schema,
+        adapter.build_query(["profile.name", "orders[0].id"]),
+        root_value={"user": lambda info, id: {"profile": {"name": "Ada"}, "orders": [{"id": "7"}]}},
+        variable_values={"id": "123"},
+    )
+    assert result.errors is None
+    assert result.data == {"user": {"profile": {"name": "Ada"}, "orders": [{"id": "7"}]}}

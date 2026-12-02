@@ -1,0 +1,7 @@
+{
+  "kind": "duckdb",
+  "database": "orders.duckdb",
+  "table": "purchases",
+  "keys": {"id": "order_no", "tenant": "merchant", "customer": "buyer"},
+  "fields": {"id": "order_no", "status": "state", "failure_reason": "decline_reason"}
+}

@@ -19,3 +19,7 @@ class GraphQLError(AdapterFetchError):
     def __init__(self, message: str, errors: List[Dict[str, Any]]):
         super().__init__(message)
         self.errors = errors
+
+
+class EntityNotFound(SignalHydratorError):
+    """No entity is visible for this identifier and scope."""

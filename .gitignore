@@ -14,3 +14,10 @@ __pycache__/
 
 # pytest
 .pytest_cache/
+
+# Local packaging and quality checks
+dist/
+build/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/

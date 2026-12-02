@@ -1,0 +1,8 @@
+{
+  "entity": "order",
+  "fields": {
+    "id": {"kind": "string"},
+    "status": {"kind": "string"},
+    "failure_reason": {"kind": "string", "nullable": true}
+  }
+}

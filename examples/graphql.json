@@ -1,0 +1,8 @@
+{
+  "kind": "graphql",
+  "endpoint": "https://fixture.invalid/graphql",
+  "schema_sdl": "type Query { purchase(number: ID!, merchant: ID!, buyer: ID!): Purchase } type Purchase { number: ID!, state: String!, payment: Payment } type Payment { failureReason: String }",
+  "root": "purchase",
+  "keys": {"id": "number", "tenant": "merchant", "customer": "buyer"},
+  "fields": {"id": "number", "status": "state", "failure_reason": "payment.failureReason"}
+}
