@@ -1,20 +1,32 @@
 # SignalSiphon
 
-Reference a field such as `order.failure_reason` in Python or Jinja and bind it to a data source with configuration. The included connectors look up one entity by ID, tenant and customer and return the requested scalar fields under their canonical names.
+Write `order.failure_reason` once in Python or a Jinja prompt. SignalSiphon uses a field mapping to look up the value in DuckDB or GraphQL, so switching between those sources requires only a configuration change.
 
-## Try the two-source example
+For example, a support prompt can use `Order {{ order.id }}: {{ order.failure_reason }}` with either of these mappings:
 
-From a checkout, using Python 3.12 or later:
+| Application field | DuckDB column | GraphQL selection |
+| --- | --- | --- |
+| `order.id` | `purchases.order_no` | `purchase.number` |
+| `order.failure_reason` | `purchases.decline_reason` | `purchase.payment.failureReason` |
+
+The [catalog](examples/catalog.json) defines the field names, types, and nullability. The [DuckDB](examples/duckdb.json) and [GraphQL](examples/graphql.json) mappings identify where each value lives and how to look up an order within the caller’s tenant and customer scope. The built-in connectors handle query construction and return the selected values under their application field names.
+
+## Run the example
+
+From a checkout with `uv` and Python 3.12 or later:
 
 ```sh
 uv run --extra duckdb python demo.py
 ```
 
-Both lines should read `Order 42: Payment declined`, prefixed by the source name. The example creates a temporary DuckDB database and executes GraphQL against an in-process fixture through HTTPX. No server or credentials are required.
+```text
+duckdb Order 42: Payment declined
+graphql Order 42: Payment declined
+```
 
-[The field catalog](examples/catalog.json) defines field names, scalar types and nullability. [The DuckDB mapping](examples/duckdb.json) maps the failure reason to a column; [the GraphQL mapping](examples/graphql.json) maps it to a nested selection. Both configurations specify the entity key and the tenant and customer keys.
+The demo renders the same prompt against a temporary DuckDB database and an in-process GraphQL API. The fixture reuses order 42 across tenants and customers so you can see how scope affects the result. [Demo source](demo.py) · [Cross-source tests](tests/test_resolver.py)
 
-To explore the same fixture interactively, run `uv run --extra ui streamlit run demo_ui.py`. Change the data source and render the same template again.
+To edit the prompt and switch sources interactively, run `uv run --extra ui streamlit run demo_ui.py`.
 
 ## Use a mapping
 
